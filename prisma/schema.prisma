@@ -1,0 +1,88 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Merchant {
+  id               String   @id @default(cuid())
+  shopName         String
+  ownerName        String
+  upiVpa           String
+  phone            String
+  distributorName  String   @default("Mahaveer Wholesale Traders")
+  distributorPhone String   @default("9899112233")
+  preferredLang    String   @default("hinglish")
+  createdAt        DateTime @default(now())
+}
+
+model Customer {
+  id                 String        @id @default(cuid())
+  name               String
+  phone              String
+  aliases            String        @default("")
+  cachedBalancePaise Int           @default(0)
+  lastTxAt           DateTime      @default(now())
+  createdAt          DateTime      @default(now())
+  transactions       Transaction[]
+}
+
+model InventoryItem {
+  id                String            @id @default(cuid())
+  name              String
+  aliases           String            @default("")
+  unit              String
+  stockQty          Float             @default(0)
+  lowStockThreshold Float             @default(5)
+  pricePerUnitPaise Int               @default(0)
+  updatedAt         DateTime          @updatedAt
+  transactionItems  TransactionItem[]
+}
+
+model Transaction {
+  id                 String            @id @default(cuid())
+  type               String            // ADD_CREDIT | RECORD_PAYMENT | CASH_SALE | RESTOCK | REVERSAL
+  customerId         String?
+  customer           Customer?         @relation(fields: [customerId], references: [id])
+  amountPaise        Int
+  rawTranscript      String
+  parsedJson         String
+  confidence         Float             @default(1.0)
+  reversedTxId       String?           @unique
+  isReversed         Boolean           @default(false)
+  verificationStatus String            @default("PENDING") // PENDING | CONFIRMED | DISPUTED
+  verificationToken  String?
+  verifiedAt         DateTime?
+  disputeNote        String?
+  createdAt          DateTime          @default(now())
+  items              TransactionItem[]
+}
+
+model TransactionItem {
+  id               String         @id @default(cuid())
+  transactionId    String
+  transaction      Transaction    @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  inventoryItemId  String?
+  inventoryItem    InventoryItem? @relation(fields: [inventoryItemId], references: [id])
+  itemNameSnapshot String
+  quantity         Float
+  unit             String
+  lineTotalPaise   Int
+}
+
+model VoiceLog {
+  id               String   @id @default(cuid())
+  inputSource      String   // WISPR_FLOW | MIC_AUDIO | WEB_SPEECH | DEMO_CHIP
+  rawTranscript    String
+  noiseSimulated   Boolean  @default(false)
+  aiPredictionJson String
+  confidence       Float
+  resolutionStatus String   // AUTO_COMMITTED | USER_CONFIRMED | USER_EDITED | UNDONE | REJECTED
+  finalJson        String?
+  latencyMs        Int      @default(0)
+  estimatedCostInr Float    @default(0)
+  createdAt        DateTime @default(now())
+}
