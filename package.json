@@ -6,7 +6,8 @@
     "dev": "next dev",
     "postinstall": "prisma generate",
     "build": "prisma generate && next build",
-    "start": "next start",
+    "start": "prisma db push --skip-generate && next start -H 0.0.0.0",
+    "start:local": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "db:push": "prisma db push",
@@ -16,6 +17,7 @@
     "@prisma/client": "^6.5.0",
     "lucide-react": "^0.475.0",
     "next": "^15.2.0",
+    "prisma": "^6.5.0",
     "qrcode.react": "^4.2.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
@@ -28,7 +30,6 @@
     "eslint": "^9.22.0",
     "eslint-config-next": "^15.2.0",
     "postcss": "^8.5.3",
-    "prisma": "^6.5.0",
     "tailwindcss": "^3.4.17",
     "tsx": "^4.19.3",
     "typescript": "^5.7.3"
