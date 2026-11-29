@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, IndianRupee, Play, Square, Volume2, X } from "lucide-react";
+import { formatIndicDigits, getIndicLanguage } from "@/lib/indicLanguages";
 
 interface BriefingData {
   shopName: string;
@@ -19,38 +20,46 @@ interface BriefingData {
 export function MunimBriefingModal({
   isOpen,
   onClose,
+  langCode = "hinglish",
+  useNativeDigits = false,
 }: {
   isOpen: boolean;
   onClose: () => void;
+  langCode?: string;
+  useNativeDigits?: boolean;
 }) {
   const [data, setData] = useState<BriefingData | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const langConfig = getIndicLanguage(langCode);
 
-  const playBriefing = (script: string) => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(script);
-    utter.lang = "hi-IN";
-    utter.rate = 0.98;
-    utter.onstart = () => setIsSpeaking(true);
-    utter.onend = () => setIsSpeaking(false);
-    utter.onerror = () => setIsSpeaking(false);
-    window.speechSynthesis.speak(utter);
-  };
+  const playBriefing = useCallback(
+    (script: string) => {
+      if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(script);
+      utter.lang = langConfig.bcp47;
+      utter.rate = 0.98;
+      utter.onstart = () => setIsSpeaking(true);
+      utter.onend = () => setIsSpeaking(false);
+      utter.onerror = () => setIsSpeaking(false);
+      window.speechSynthesis.speak(utter);
+    },
+    [langConfig.bcp47]
+  );
 
-  const stopBriefing = () => {
+  const stopBriefing = useCallback(() => {
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
     setIsSpeaking(false);
-  };
+  }, []);
 
   useEffect(() => {
     if (!isOpen) {
       stopBriefing();
       return;
     }
-    fetch("/api/briefing/eod")
+    fetch(`/api/briefing/eod?lang=${encodeURIComponent(langCode)}`)
       .then((r) => r.json())
       .then((d: BriefingData) => {
         setData(d);
@@ -59,7 +68,7 @@ export function MunimBriefingModal({
         }
       })
       .catch(console.error);
-  }, [isOpen]);
+  }, [isOpen, langCode, playBriefing, stopBriefing]);
 
   if (!isOpen) return null;
 
@@ -95,19 +104,19 @@ export function MunimBriefingModal({
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
                 <p className="text-[11px] font-medium text-slate-500">Today&apos;s Sales</p>
                 <p className="mt-1 text-xl font-extrabold text-slate-900">
-                  ₹{data.todaySalesInr}
+                  ₹{formatIndicDigits(data.todaySalesInr, langCode, useNativeDigits)}
                 </p>
               </div>
               <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3">
                 <p className="text-[11px] font-medium text-emerald-700">Est. Profit (~18%)</p>
                 <p className="mt-1 text-xl font-extrabold text-emerald-800">
-                  ₹{data.estProfitInr}
+                  ₹{formatIndicDigits(data.estProfitInr, langCode, useNativeDigits)}
                 </p>
               </div>
               <div className="rounded-xl bg-sky-50 border border-sky-200 p-3">
                 <p className="text-[11px] font-medium text-sky-700">Recovered</p>
                 <p className="mt-1 text-xl font-extrabold text-sky-900">
-                  ₹{data.todayRecoveredInr}
+                  ₹{formatIndicDigits(data.todayRecoveredInr, langCode, useNativeDigits)}
                 </p>
               </div>
             </div>

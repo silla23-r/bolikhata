@@ -40,6 +40,7 @@ import { MunimBriefingModal } from "./MunimBriefingModal";
 import { AddInventoryModal } from "./AddInventoryModal";
 import { CustomerCandidate, CustomerRiskProfile, InputSource, VoiceProcessResponse } from "@/lib/types";
 import { buildUpiLink, buildWhatsAppUrl } from "@/lib/paymentLinks";
+import { formatIndicDigits, getIndicLanguage, INDIC_LANGUAGES } from "@/lib/indicLanguages";
 
 interface DashboardData {
   merchant: {
@@ -152,8 +153,12 @@ export function BoliKhataDashboard() {
   const [isRecording, setIsRecording] = useState(false);
   const [speechActive, setSpeechActive] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [lang, setLang] = useState<"hinglish" | "hi">("hinglish");
+  const [lang, setLang] = useState<string>("hinglish");
+  const [useNativeDigits, setUseNativeDigits] = useState(false);
   const [ttsEnabled, setTtsEnabled] = useState(true);
+  const activeLang = getIndicLanguage(lang);
+  const isRtl = lang === "ur" || lang === "ks" || lang === "sd";
+  const fmtNum = (val: number | string) => formatIndicDigits(val, lang, useNativeDigits);
   const [offlineMode, setOfflineMode] = useState(false);
   const [offlineQueue, setOfflineQueue] = useState<string[]>([]);
 
@@ -229,11 +234,11 @@ export function BoliKhataDashboard() {
       }
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = "hi-IN";
-      utter.rate = 1.02;
+      utter.lang = activeLang.bcp47;
+      utter.rate = 1.0;
       window.speechSynthesis.speak(utter);
     },
-    [ttsEnabled]
+    [ttsEnabled, activeLang.bcp47]
   );
 
   const handleVoiceSubmit = async (
@@ -258,7 +263,12 @@ export function BoliKhataDashboard() {
       const res = await fetch("/api/voice/process", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ transcript: text, inputSource: source, noiseSimulated }),
+        body: JSON.stringify({
+          transcript: text,
+          inputSource: source,
+          noiseSimulated,
+          langCode: lang,
+        }),
       });
       const result: VoiceProcessResponse = await res.json();
       setLastResult(result);
@@ -404,7 +414,7 @@ export function BoliKhataDashboard() {
       try {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const recognition = new (SpeechRec as any)();
-        recognition.lang = "en-IN";
+        recognition.lang = activeLang.bcp47;
         recognition.interimResults = false;
         recognition.maxAlternatives = 1;
         setSpeechActive(true);
@@ -443,6 +453,7 @@ export function BoliKhataDashboard() {
         const formData = new FormData();
         formData.append("audio", blob, "voice.webm");
         formData.append("inputSource", "MIC_AUDIO");
+        formData.append("langCode", lang);
         setIsProcessing(true);
         const res = await fetch("/api/voice/process", {
           method: "POST",
@@ -534,9 +545,7 @@ export function BoliKhataDashboard() {
                 </span>
               </div>
               <p className="text-xs text-slate-500">
-                {lang === "hi"
-                  ? "बोलकर उधार और स्टॉक लिखें • 2 सेकंड में पक्का हिसाब"
-                  : "Voice-First Udhaar & Inventory Copilot"}
+                {activeLang.tagline}
               </p>
             </div>
           </div>
@@ -566,11 +575,35 @@ export function BoliKhataDashboard() {
               Voice Stack
             </button>
 
-            <button
-              onClick={() => setLang(lang === "hinglish" ? "hi" : "hinglish")}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            <select
+              value={lang}
+              onChange={(e) => {
+                const next = e.target.value;
+                setLang(next);
+                setUseNativeDigits(next !== "hinglish" && next !== "en");
+              }}
+              aria-label="Select Indian Language"
+              className="rounded-xl border border-emerald-300 bg-emerald-50/60 px-2.5 py-1.5 text-xs font-bold text-emerald-950 focus:border-emerald-600 focus:outline-none"
             >
-              {lang === "hinglish" ? "Hinglish" : "हिन्दी"}
+              {INDIC_LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.nativeName} ({l.name})
+                </option>
+              ))}
+            </select>
+
+            <button
+              onClick={() => setUseNativeDigits(!useNativeDigits)}
+              className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold ${
+                useNativeDigits
+                  ? "border-emerald-300 bg-emerald-100 text-emerald-900"
+                  : "border-slate-200 bg-white text-slate-600"
+              }`}
+              title="Toggle Native Indian Script Numerals vs 123"
+            >
+              {activeLang.digits[1]}
+              {activeLang.digits[2]}
+              {activeLang.digits[3]}
             </button>
 
             <button
@@ -634,37 +667,41 @@ export function BoliKhataDashboard() {
         <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-              <span>{lang === "hi" ? "कुल बाकी उधार" : "Total Pending Udhaar"}</span>
+              <span>{activeLang.labels.pendingUdhaar}</span>
               <IndianRupee className="h-4 w-4 text-rose-500" />
             </div>
             <p className="mt-2 text-2xl font-extrabold text-slate-900">
-              ₹{data?.kpis.totalPendingUdhaarInr.toLocaleString("en-IN") ?? "—"}
+              ₹{data ? fmtNum(data.kpis.totalPendingUdhaarInr.toLocaleString("en-IN")) : "—"}
             </p>
-            <p className="mt-0.5 text-xs text-slate-500">Across {data?.customers.length ?? 0} customers</p>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Across {fmtNum(data?.customers.length ?? 0)} customers
+            </p>
           </div>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-              <span>{lang === "hi" ? "आज की बिक्री और वसूली" : "Today's Sales & Recovery"}</span>
+              <span>{activeLang.labels.todaySales}</span>
               <CheckCircle2 className="h-4 w-4 text-emerald-600" />
             </div>
             <p className="mt-2 text-2xl font-extrabold text-emerald-700">
-              ₹{data?.kpis.todaySalesInr.toLocaleString("en-IN") ?? "—"}
+              ₹{data ? fmtNum(data.kpis.todaySalesInr.toLocaleString("en-IN")) : "—"}
             </p>
             <p className="mt-0.5 text-xs text-slate-500">
-              ₹{data?.kpis.todayRecoveredInr ?? 0} recovered today
+              ₹{fmtNum(data?.kpis.todayRecoveredInr ?? 0)} recovered today
             </p>
           </div>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-              <span>{lang === "hi" ? "कम स्टॉक अलर्ट" : "Low Stock Alerts"}</span>
+              <span>{activeLang.labels.lowStockAlerts}</span>
               <AlertTriangle className="h-4 w-4 text-amber-500" />
             </div>
             <p className="mt-2 text-2xl font-extrabold text-amber-600">
-              {data?.kpis.lowStockCount ?? 0} Items
+              {fmtNum(data?.kpis.lowStockCount ?? 0)} Items
             </p>
-            <p className="mt-0.5 text-xs text-slate-500">Below 5-unit safety threshold</p>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Below {fmtNum(5)}-unit safety threshold
+            </p>
           </div>
 
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 shadow-sm">
@@ -673,10 +710,10 @@ export function BoliKhataDashboard() {
               <Sparkles className="h-4 w-4 text-emerald-600" />
             </div>
             <p className="mt-2 text-2xl font-extrabold text-emerald-900">
-              {data?.kpis.accuracyRate ?? 94}% Clean
+              {fmtNum(data?.kpis.accuracyRate ?? 94)}% Clean
             </p>
             <p className="mt-0.5 text-xs text-emerald-700">
-              ~{data?.kpis.timeSavedMinutes ?? 24} mins saved vs register
+              ~{fmtNum(data?.kpis.timeSavedMinutes ?? 24)} mins saved vs register
             </p>
           </div>
         </section>
@@ -688,13 +725,14 @@ export function BoliKhataDashboard() {
               <input
                 ref={inputRef}
                 autoFocus
+                dir={isRtl ? "rtl" : "ltr"}
                 type="text"
                 value={transcript}
                 onChange={(e) => setTranscript(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") handleVoiceSubmit();
                 }}
-                placeholder="Speak via Wispr Flow or click Mic... e.g., 'Ramesh ke khaate mein 250 rupaye likh do, 2 kilo chini'"
+                placeholder={activeLang.labels.placeholder}
                 className="w-full rounded-2xl border border-slate-300 bg-slate-50 py-4 pl-5 pr-14 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
               />
               <button
@@ -718,12 +756,12 @@ export function BoliKhataDashboard() {
               {isRecording || speechActive ? (
                 <>
                   <MicOff className="h-5 w-5" />
-                  Listening...
+                  {activeLang.labels.listening}
                 </>
               ) : (
                 <>
                   <Mic className="h-5 w-5 text-emerald-400" />
-                  Speak
+                  {activeLang.labels.speakBtn} ({activeLang.nativeName})
                 </>
               )}
             </button>
@@ -734,6 +772,16 @@ export function BoliKhataDashboard() {
             <span className="text-xs font-semibold text-slate-500 mr-1">
               Quick Demo & Risk Scenarios:
             </span>
+            <button
+              disabled={isProcessing}
+              onClick={() => handleVoiceSubmit(activeLang.sampleCommand, "DEMO_CHIP")}
+              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-900 hover:bg-emerald-100 transition"
+            >
+              <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                {activeLang.nativeName}
+              </span>
+              {activeLang.sampleCommand}
+            </button>
             {DEMO_CHIPS.map((chip) => (
               <button
                 key={chip.label}
@@ -931,7 +979,7 @@ export function BoliKhataDashboard() {
               <div className="flex items-center gap-2">
                 <Users className="h-5 w-5 text-emerald-600" />
                 <h2 className="text-base font-bold text-slate-900">
-                  {lang === "hi" ? "ग्राहक उधार खाता" : "Customer Udhaar Ledger"}
+                  {activeLang.labels.customerLedger}
                 </h2>
               </div>
               <div className="flex items-center gap-2">
@@ -996,7 +1044,7 @@ export function BoliKhataDashboard() {
                             balanceInr > 0 ? "text-rose-600" : "text-emerald-600"
                           }`}
                         >
-                          ₹{balanceInr}
+                          ₹{fmtNum(balanceInr)}
                         </p>
                         <p className="text-[11px] text-slate-400">
                           {balanceInr > 0 ? "Pending" : "Settled"}
@@ -1030,7 +1078,7 @@ export function BoliKhataDashboard() {
               <div className="flex items-center gap-2">
                 <Package className="h-5 w-5 text-emerald-600" />
                 <h2 className="text-base font-bold text-slate-900">
-                  {lang === "hi" ? "लाइव किराना स्टॉक" : "Live Kirana Inventory"}
+                  {activeLang.labels.inventoryTracker}
                 </h2>
               </div>
               <div className="flex items-center gap-2">
@@ -1073,7 +1121,7 @@ export function BoliKhataDashboard() {
                         )}
                       </div>
                       <p className="text-xs text-slate-500">
-                        ₹{Math.round(item.pricePerUnitPaise / 100)} / {item.unit}
+                        ₹{fmtNum(Math.round(item.pricePerUnitPaise / 100))} / {item.unit}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -1089,7 +1137,7 @@ export function BoliKhataDashboard() {
                           isLow ? "text-rose-700" : "text-slate-900"
                         }`}
                       >
-                        {item.stockQty} {item.unit}
+                        {fmtNum(item.stockQty)} {item.unit}
                       </p>
                       <button
                         onClick={() => handleAdjustStock(item.id, 1)}
@@ -1144,6 +1192,8 @@ export function BoliKhataDashboard() {
       <MunimBriefingModal
         isOpen={showMunimBriefing}
         onClose={() => setShowMunimBriefing(false)}
+        langCode={lang}
+        useNativeDigits={useNativeDigits}
       />
 
       <AddInventoryModal

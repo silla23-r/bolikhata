@@ -1,5 +1,6 @@
 import { Customer, InventoryItem } from "@prisma/client";
 import { parseWithFallback } from "./fallbackParser";
+import { getIndicLanguage, normalizeIndicDigits } from "./indicLanguages";
 import { ParsedVoicePayload } from "./types";
 
 interface ParseResult {
@@ -19,24 +20,32 @@ function safeParseJson(text: string) {
   return JSON.parse(cleaned);
 }
 
-function buildSystemPrompt(customers: Customer[], inventory: InventoryItem[]): string {
+function buildSystemPrompt(
+  customers: Customer[],
+  inventory: InventoryItem[],
+  langCode = "hinglish"
+): string {
+  const lang = getIndicLanguage(langCode);
   const customerList = customers.map((c) => c.name).join(", ");
   const catalogList = inventory
     .map((i) => `${i.name} (${i.unit}, ₹${Math.round(i.pricePerUnitPaise / 100)}/${i.unit})`)
     .join("; ");
 
-  return `You are BoliKhata AI, an expert Indian kirana store voice-to-ledger parser.
-Convert messy Hinglish/Hindi/English speech into STRICT JSON only (no markdown fences).
+  return `You are BoliKhata AI, an expert pan-India kirana store voice-to-ledger parser supporting ALL 22+ Indian languages (Hindi, Bengali, Marathi, Telugu, Tamil, Gujarati, Kannada, Malayalam, Punjabi, Odia, Assamese, Urdu, Nepali, Konkani, Maithili, Sanskrit, Dogri, Bodo, Santali, Manipuri, Kashmiri, Sindhi, Hinglish, English) and all Indian script numerals.
 
 Store Customers: ${customerList}
 Store Inventory Catalog: ${catalogList}
+Merchant Preferred Reply Language: ${lang.name} (${lang.nativeName}, Script: ${lang.script})
 
 Rules:
 1. Classify intent as one of: ADD_CREDIT, RECORD_PAYMENT, CASH_SALE, RESTOCK_INVENTORY, QUERY_BALANCE, QUERY_LOW_STOCK, WHOLESALER_REORDER, EOD_SUMMARY, UNDO_LAST, UNKNOWN.
-2. If the user does NOT state a total amount for items, calculate it using the Store Inventory Catalog unit prices.
-3. If the user says only a first name like "Ramesh", output "Ramesh" as customer_name (do NOT guess full surname).
-4. Set confidence between 0.0 and 1.0 (use < 0.55 if speech is garbled/nonsensical noise).
-5. Output exact JSON schema:
+2. Convert any native Indian numerals (e.g. २५०, ২৫০, ௨௫௦, ౨౫౦, ૨૫૦, ೨೫೦, ൨൫൦, ੨੫੦, ୨୫୦, ۲۵۰) into standard JSON numbers.
+3. Map spoken/transliterated customer and item names to the exact Store Customers and Store Inventory Catalog names above.
+4. If the user does NOT state a total amount for items, calculate it using the Store Inventory Catalog unit prices.
+5. If the user says only a first name like "Ramesh", output "Ramesh" as customer_name (do NOT guess full surname).
+6. Write "assistant_reply_hinglish" and "whatsapp_receipt_text" naturally in ${lang.name} (${lang.nativeName}).
+7. Set confidence between 0.0 and 1.0 (use < 0.55 if speech is garbled/nonsensical noise).
+8. Output STRICT JSON only (no markdown fences):
 {
   "intent": "...",
   "customer_name": string | null,
@@ -55,18 +64,28 @@ export async function parseVoiceInput(params: {
   customers: Customer[];
   inventory: InventoryItem[];
   noiseSimulated?: boolean;
+  langCode?: string;
 }): Promise<ParseResult> {
   const start = Date.now();
-  const { transcript, audioBase64, audioMimeType, customers, inventory, noiseSimulated } = params;
+  const {
+    transcript,
+    audioBase64,
+    audioMimeType,
+    customers,
+    inventory,
+    noiseSimulated,
+    langCode = "hinglish",
+  } = params;
+  const normalizedInput = transcript ? normalizeIndicDigits(transcript) : "";
 
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
   const openaiKey = process.env.OPENAI_API_KEY?.trim();
 
-  // Try Gemini 2.5 Flash first (supports both native audio & text JSON!)
+  // Try Gemini 2.5 Flash first (supports both native audio & text JSON across all Indian languages!)
   if (geminiKey && !noiseSimulated) {
     try {
       const parts: Array<Record<string, unknown>> = [
-        { text: buildSystemPrompt(customers, inventory) },
+        { text: buildSystemPrompt(customers, inventory, langCode) },
       ];
 
       if (audioBase64 && audioMimeType) {
@@ -77,9 +96,9 @@ export async function parseVoiceInput(params: {
           },
         });
         parts.push({
-          text: "Transcribe the audio internally and output the strict JSON object. Also include a field \"transcript\" with what you heard.",
+          text: "Transcribe the Indian-language audio internally and output the strict JSON object. Also include a field \"transcript\" with what you heard.",
         });
-      } else if (transcript) {
+      } else if (normalizedInput) {
         parts.push({ text: `Transcript: "${transcript}"` });
       }
 
@@ -141,7 +160,7 @@ export async function parseVoiceInput(params: {
           response_format: { type: "json_object" },
           temperature: 0.1,
           messages: [
-            { role: "system", content: buildSystemPrompt(customers, inventory) },
+            { role: "system", content: buildSystemPrompt(customers, inventory, langCode) },
             { role: "user", content: `Transcript: "${transcript}"` },
           ],
         }),
@@ -201,7 +220,8 @@ export async function parseVoiceInput(params: {
     safeTranscript,
     customers,
     inventory,
-    noiseSimulated
+    noiseSimulated,
+    langCode
   );
 
   return {

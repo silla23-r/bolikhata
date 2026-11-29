@@ -18,6 +18,7 @@ export async function POST(req: NextRequest) {
     let audioMimeType: string | undefined;
     let inputSource: InputSource = "WISPR_FLOW";
     let noiseSimulated = false;
+    let langCode = "hinglish";
 
     const contentType = req.headers.get("content-type") || "";
     if (contentType.includes("multipart/form-data")) {
@@ -25,8 +26,10 @@ export async function POST(req: NextRequest) {
       const audioFile = formData.get("audio");
       const src = formData.get("inputSource");
       const noise = formData.get("noiseSimulated");
+      const langParam = formData.get("langCode");
       if (typeof src === "string") inputSource = src as InputSource;
       if (noise === "true") noiseSimulated = true;
+      if (typeof langParam === "string" && langParam) langCode = langParam;
       if (audioFile instanceof Blob) {
         const buffer = Buffer.from(await audioFile.arrayBuffer());
         audioBase64 = buffer.toString("base64");
@@ -39,6 +42,9 @@ export async function POST(req: NextRequest) {
       transcript = String(body.transcript || "").trim();
       inputSource = (body.inputSource as InputSource) || "WISPR_FLOW";
       noiseSimulated = Boolean(body.noiseSimulated);
+      if (typeof body.langCode === "string" && body.langCode) {
+        langCode = body.langCode;
+      }
     }
 
     const [merchant, customers, inventory] = await Promise.all([
@@ -54,6 +60,7 @@ export async function POST(req: NextRequest) {
       customers,
       inventory,
       noiseSimulated,
+      langCode,
     });
 
     const parsed = parseResult.payload;

@@ -57,11 +57,12 @@ export function WisprFlowModal({
             <Volume2 className="h-5 w-5 shrink-0 text-emerald-600 mt-0.5" />
             <div>
               <p className="font-semibold text-slate-900">
-                3. Hindi Audio Readback + Correction Flywheel
+                3. All 22+ Indian Languages (Audio, Scripts &amp; Numerals)
               </p>
               <p className="text-xs text-slate-600">
-                Speaks confirmations aloud so shopkeepers keep packing goods, while every tap
-                correction builds a proprietary labeled retail dataset for vernacular fine-tuning.
+                Supports Speech Recognition, TTS Audio Readback, native scripts (Devanagari,
+                Bengali, Tamil, Telugu, Gujarati, Kannada, Malayalam, Punjabi, Odia, Urdu, Ol Chiki,
+                Meitei, etc.), and automatic Indic numeral conversion (२५० / ۲۵۰ / ௨௫௦ → 250).
               </p>
             </div>
           </div>
