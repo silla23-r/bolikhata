@@ -90,7 +90,8 @@ export function parseWithFallback(
       customer_name: null,
       amount: null,
       items: [],
-      assistant_reply_hinglish: lang.templates.noiseReply,
+      assistant_reply_hinglish: lang.templates.noiseReply.native,
+      assistant_reply_phonetic: lang.templates.noiseReply.phonetic,
       whatsapp_receipt_text: null,
       confidence: 0.35,
       ambiguity_reason: "High background noise / low speech clarity",
@@ -102,6 +103,7 @@ export function parseWithFallback(
     hasAny(normalized, [
       "undo", "galti", "hatao", "wapas", "गलती", "हटाओ", "वापस",
       "ভুল", "মুছে", "தவறு", "రద్దు", "తప్పు", "ರದ್ದು", "തെറ്റ്", "ਭੁੱਲ", "غلطی",
+      "ବାତିଲ୍",
     ])
   ) {
     return {
@@ -109,7 +111,8 @@ export function parseWithFallback(
       customer_name: null,
       amount: null,
       items: [],
-      assistant_reply_hinglish: "Pichli entry undo karne ke liye taiyaar.",
+      assistant_reply_hinglish: lang.templates.undoReadyReply.native,
+      assistant_reply_phonetic: lang.templates.undoReadyReply.phonetic,
       whatsapp_receipt_text: null,
       confidence: 0.92,
     };
@@ -120,6 +123,7 @@ export function parseWithFallback(
     hasAny(normalized, [
       "distributor", "wholesaler", "reorder", "order bhejo", "order kar do", "mangwao",
       "ऑर्डर", "मंगवाओ", "অর্ডার", "ஆர்டர்", "ఆర్డర్", "ಆರ್ಡರ್", "ഓർഡർ", "آرڈر",
+      "ଅର୍ଡର",
     ])
   ) {
     return {
@@ -127,8 +131,8 @@ export function parseWithFallback(
       customer_name: null,
       amount: null,
       items: [],
-      assistant_reply_hinglish:
-        "Kam stock wale saaman ka wholesaler WhatsApp order taiyaar kar raha hoon.",
+      assistant_reply_hinglish: lang.templates.reorderReply.native,
+      assistant_reply_phonetic: lang.templates.reorderReply.phonetic,
       whatsapp_receipt_text: null,
       confidence: 0.95,
     };
@@ -139,6 +143,7 @@ export function parseWithFallback(
     hasAny(normalized, [
       "munim", "poora hisaab", "aaj ka hisaab", "summary", "briefing", "sunao",
       "मुनीम", "पूरा हिसाब", "आज का हिसाब", "হিসাব", "கணக்கு சுருக்கம்", "రోజు లెక్క", "ದಿನದ ಲೆಕ್ಕ", "حساب",
+      "ହିସାବ",
     ])
   ) {
     return {
@@ -146,7 +151,8 @@ export function parseWithFallback(
       customer_name: null,
       amount: null,
       items: [],
-      assistant_reply_hinglish: "Munim Ji aaj ka poora hisaab-kitab suna rahe hain.",
+      assistant_reply_hinglish: lang.templates.greeting,
+      assistant_reply_phonetic: lang.templates.greetingPhonetic,
       whatsapp_receipt_text: null,
       confidence: 0.95,
     };
@@ -155,16 +161,17 @@ export function parseWithFallback(
   // 2. Low Stock Query
   if (
     hasAny(normalized, [
-      "khatam", "kam", "low stock", "खत्म", "कम", "স্টক কম", "குறைவு", "తక్కువ", "ಕಡಿಮೆ", "കുറവ്", "اسٹاک کم",
+      "khatam", "kam", "low stock", "खत्म", "कम", "স্টক কম", "குறைவு", "తక్కువ", "ಕಡಿಮೆ", "കുറവ്", "اسٹاک کم", "କମ୍",
     ]) &&
-    hasAny(normalized, ["kaun", "kya", "batao", "check", "कौन", "क्या", "बताओ", "কি", "என்ன", "ఏమి", "ಯಾವ"])
+    hasAny(normalized, ["kaun", "kya", "batao", "check", "कौन", "क्या", "बताओ", "কি", "என்ன", "ఏమి", "ಯಾವ", "କଣ"])
   ) {
     return {
       intent: "QUERY_LOW_STOCK",
       customer_name: null,
       amount: null,
       items: [],
-      assistant_reply_hinglish: "Low stock items check complete.",
+      assistant_reply_hinglish: lang.templates.lowStockClearReply.native,
+      assistant_reply_phonetic: lang.templates.lowStockClearReply.phonetic,
       whatsapp_receipt_text: null,
       confidence: 0.94,
     };
@@ -174,18 +181,20 @@ export function parseWithFallback(
   if (
     hasAny(normalized, [
       "kitna baaki", "total baaki", "hisaab batao", "balance", "kitne paise",
-      "कितना बाकी", "हिसाब", "কত বাকি", "எவ்வளவு பாக்கி", "ఎంత బాకీ", "ಎಷ್ಟು ಬಾಕಿ", "എത്ര ബാക്കി", "کتنا باقی",
+      "कितना बाकी", "हिसाब", "কত বাকি", "எவ்வளவு பாக்கி", "ఎంత బాకీ", "ಎಷ್ಟು ಬಾಕಿ", "എത്ര ബാക്കി", "کتنا باقی", "କେତେ ବାକି",
     ])
   ) {
     const matchedName = extractSpokenCustomerName(normalized, customers);
+    const bal = matchedName
+      ? lang.templates.balanceSingleReply(matchedName, "...")
+      : lang.templates.balanceAllReply(customers.length);
     return {
       intent: "QUERY_BALANCE",
       customer_name: matchedName,
       amount: null,
       items: [],
-      assistant_reply_hinglish: matchedName
-        ? `${matchedName} ka baaki hisaab dikha raha hoon.`
-        : "Sabhi grahakon ka kul udhaar hisaab dikha raha hoon.",
+      assistant_reply_hinglish: bal.native,
+      assistant_reply_phonetic: bal.phonetic,
       whatsapp_receipt_text: null,
       confidence: 0.91,
     };
@@ -297,20 +306,29 @@ export function parseWithFallback(
   }
 
   const itemSummary = items.map((i) => `${i.quantity} ${i.unit} ${i.name}`).join(", ");
-  let reply = "";
+  let replyNative = "";
+  let replyPhonetic = "";
   let whatsappText: string | null = null;
   const amtStr = String(amount ?? 0);
 
   if (intent === "ADD_CREDIT") {
-    reply = lang.templates.creditReply(customerName ?? "Customer", amtStr, itemSummary);
-    whatsappText = `${reply} (${lang.nativeName})`;
+    const r = lang.templates.creditReply(customerName ?? "Customer", amtStr, itemSummary);
+    replyNative = r.native;
+    replyPhonetic = r.phonetic;
+    whatsappText = `${r.native} (${lang.nativeName})`;
   } else if (intent === "RECORD_PAYMENT") {
-    reply = lang.templates.paymentReply(customerName ?? "Customer", amtStr);
-    whatsappText = reply;
+    const r = lang.templates.paymentReply(customerName ?? "Customer", amtStr);
+    replyNative = r.native;
+    replyPhonetic = r.phonetic;
+    whatsappText = r.native;
   } else if (intent === "CASH_SALE") {
-    reply = lang.templates.cashReply(amtStr);
+    const r = lang.templates.cashReply(amtStr);
+    replyNative = r.native;
+    replyPhonetic = r.phonetic;
   } else if (intent === "RESTOCK_INVENTORY") {
-    reply = lang.templates.restockReply(itemSummary);
+    const r = lang.templates.restockReply(itemSummary);
+    replyNative = r.native;
+    replyPhonetic = r.phonetic;
   }
 
   return {
@@ -318,7 +336,8 @@ export function parseWithFallback(
     customer_name: customerName,
     amount,
     items,
-    assistant_reply_hinglish: reply,
+    assistant_reply_hinglish: replyNative,
+    assistant_reply_phonetic: replyPhonetic,
     whatsapp_receipt_text: whatsappText,
     confidence,
   };

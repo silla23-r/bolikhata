@@ -44,14 +44,16 @@ Rules:
 4. If the user does NOT state a total amount for items, calculate it using the Store Inventory Catalog unit prices.
 5. If the user says only a first name like "Ramesh", output "Ramesh" as customer_name (do NOT guess full surname).
 6. Write "assistant_reply_hinglish" and "whatsapp_receipt_text" naturally in ${lang.name} (${lang.nativeName}).
-7. Set confidence between 0.0 and 1.0 (use < 0.55 if speech is garbled/nonsensical noise).
-8. Output STRICT JSON only (no markdown fences):
+7. Also include "assistant_reply_phonetic" with simple Latin-script pronunciation of that reply in ${lang.name} (so any voice engine can speak ${lang.name} aloud).
+8. Set confidence between 0.0 and 1.0 (use < 0.55 if speech is garbled/nonsensical noise).
+9. Output STRICT JSON only (no markdown fences):
 {
   "intent": "...",
   "customer_name": string | null,
   "amount": number | null,
   "items": [{ "name": string, "quantity": number, "unit": string, "estimated_price": number }],
   "assistant_reply_hinglish": string,
+  "assistant_reply_phonetic": string,
   "whatsapp_receipt_text": string | null,
   "confidence": number
 }`;
@@ -131,6 +133,7 @@ export async function parseVoiceInput(params: {
               items: Array.isArray(parsed.items) ? parsed.items : [],
               assistant_reply_hinglish:
                 parsed.assistant_reply_hinglish || "Entry process ho gayi.",
+              assistant_reply_phonetic: parsed.assistant_reply_phonetic ?? null,
               whatsapp_receipt_text: parsed.whatsapp_receipt_text ?? null,
               confidence: typeof parsed.confidence === "number" ? parsed.confidence : 0.9,
             },
@@ -179,6 +182,7 @@ export async function parseVoiceInput(params: {
               items: Array.isArray(parsed.items) ? parsed.items : [],
               assistant_reply_hinglish:
                 parsed.assistant_reply_hinglish || "Entry process ho gayi.",
+              assistant_reply_phonetic: parsed.assistant_reply_phonetic ?? null,
               whatsapp_receipt_text: parsed.whatsapp_receipt_text ?? null,
               confidence: typeof parsed.confidence === "number" ? parsed.confidence : 0.9,
             },

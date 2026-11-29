@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, IndianRupee, Play, Square, Volume2, X } from "lucide-react";
 import { formatIndicDigits, getIndicLanguage } from "@/lib/indicLanguages";
+import { speakIndic, stopAllSpeech } from "@/lib/speechPlayer";
 
 interface BriefingData {
   shopName: string;
@@ -15,6 +16,7 @@ interface BriefingData {
   lowStockItems: Array<{ name: string; stockQty: number; unit: string }>;
   highRiskCount: number;
   audioScriptHinglish: string;
+  audioScriptPhonetic?: string;
 }
 
 export function MunimBriefingModal({
@@ -33,24 +35,21 @@ export function MunimBriefingModal({
   const langConfig = getIndicLanguage(langCode);
 
   const playBriefing = useCallback(
-    (script: string) => {
-      if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(script);
-      utter.lang = langConfig.bcp47;
-      utter.rate = 0.98;
-      utter.onstart = () => setIsSpeaking(true);
-      utter.onend = () => setIsSpeaking(false);
-      utter.onerror = () => setIsSpeaking(false);
-      window.speechSynthesis.speak(utter);
+    async (nativeText: string, phoneticText?: string) => {
+      await speakIndic({
+        nativeText,
+        phoneticText,
+        langCode,
+        enabled: true,
+        onStart: () => setIsSpeaking(true),
+        onEnd: () => setIsSpeaking(false),
+      });
     },
-    [langConfig.bcp47]
+    [langCode]
   );
 
   const stopBriefing = useCallback(() => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
+    stopAllSpeech();
     setIsSpeaking(false);
   }, []);
 
@@ -64,7 +63,7 @@ export function MunimBriefingModal({
       .then((d: BriefingData) => {
         setData(d);
         if (d.audioScriptHinglish) {
-          playBriefing(d.audioScriptHinglish);
+          playBriefing(d.audioScriptHinglish, d.audioScriptPhonetic);
         }
       })
       .catch(console.error);
@@ -80,7 +79,7 @@ export function MunimBriefingModal({
             <Volume2 className="h-5 w-5 text-emerald-300" />
             <div>
               <h3 className="font-bold leading-tight">
-                Munim Ji — End-of-Day Audio Briefing
+                Munim Ji — {langConfig.nativeName} Audio Briefing
               </h3>
               <p className="text-xs text-emerald-200">
                 {data?.shopName || "Daily Closing Summary"}
@@ -124,7 +123,7 @@ export function MunimBriefingModal({
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-bold text-emerald-900">
-                  Spoken Munim Ji Summary (Hindi Audio)
+                  Spoken Munim Ji Summary ({langConfig.nativeName})
                 </span>
                 {isSpeaking ? (
                   <button
@@ -136,7 +135,9 @@ export function MunimBriefingModal({
                   </button>
                 ) : (
                   <button
-                    onClick={() => playBriefing(data.audioScriptHinglish)}
+                    onClick={() =>
+                      playBriefing(data.audioScriptHinglish, data.audioScriptPhonetic)
+                    }
                     className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1 text-xs font-bold text-white"
                   >
                     <Play className="h-3 w-3" />
@@ -152,7 +153,10 @@ export function MunimBriefingModal({
             <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs">
               <span className="flex items-center gap-1.5 font-semibold text-slate-700">
                 <IndianRupee className="h-4 w-4 text-rose-500" />
-                Total Market Udhaar: <strong>₹{data.totalUdhaarInr}</strong>
+                Total Market Udhaar:{" "}
+                <strong>
+                  ₹{formatIndicDigits(data.totalUdhaarInr, langCode, useNativeDigits)}
+                </strong>
               </span>
               <span className="flex items-center gap-1 font-semibold text-amber-700">
                 <AlertTriangle className="h-4 w-4" />

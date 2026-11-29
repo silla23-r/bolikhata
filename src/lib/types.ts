@@ -41,6 +41,7 @@ export interface ParsedVoicePayload {
   amount: number | null;
   items: ParsedLineItem[];
   assistant_reply_hinglish: string;
+  assistant_reply_phonetic?: string | null;
   whatsapp_receipt_text: string | null;
   confidence: number;
   ambiguity_reason?: string | null;

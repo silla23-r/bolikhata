@@ -41,6 +41,7 @@ import { AddInventoryModal } from "./AddInventoryModal";
 import { CustomerCandidate, CustomerRiskProfile, InputSource, VoiceProcessResponse } from "@/lib/types";
 import { buildUpiLink, buildWhatsAppUrl } from "@/lib/paymentLinks";
 import { formatIndicDigits, getIndicLanguage, INDIC_LANGUAGES } from "@/lib/indicLanguages";
+import { speakIndic, stopAllSpeech } from "@/lib/speechPlayer";
 
 interface DashboardData {
   merchant: {
@@ -156,6 +157,7 @@ export function BoliKhataDashboard() {
   const [lang, setLang] = useState<string>("hinglish");
   const [useNativeDigits, setUseNativeDigits] = useState(false);
   const [ttsEnabled, setTtsEnabled] = useState(true);
+  const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
   const activeLang = getIndicLanguage(lang);
   const isRtl = lang === "ur" || lang === "ks" || lang === "sd";
   const fmtNum = (val: number | string) => formatIndicDigits(val, lang, useNativeDigits);
@@ -217,6 +219,9 @@ export function BoliKhataDashboard() {
 
   useEffect(() => {
     fetchDashboard();
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.getVoices();
+    }
     const savedQueue = localStorage.getItem("bolikhata_offline_queue");
     if (savedQueue) {
       try {
@@ -227,19 +232,29 @@ export function BoliKhataDashboard() {
     }
   }, [fetchDashboard]);
 
-  const speakHinglish = useCallback(
-    (text: string) => {
-      if (!ttsEnabled || typeof window === "undefined" || !("speechSynthesis" in window)) {
-        return;
+  const speakResponse = useCallback(
+    async (nativeText: string, phoneticText?: string | null, overrideLang?: string) => {
+      const targetLang = overrideLang || lang;
+      const result = await speakIndic({
+        nativeText,
+        phoneticText,
+        langCode: targetLang,
+        enabled: ttsEnabled,
+      });
+      if (result.engine !== "silent") {
+        const l = getIndicLanguage(targetLang);
+        setVoiceStatus(`${l.nativeName} • ${result.engine}`);
       }
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = activeLang.bcp47;
-      utter.rate = 1.0;
-      window.speechSynthesis.speak(utter);
     },
-    [ttsEnabled, activeLang.bcp47]
+    [ttsEnabled, lang]
   );
+
+  const handleLanguageChange = (nextCode: string) => {
+    setLang(nextCode);
+    setUseNativeDigits(nextCode !== "hinglish" && nextCode !== "en");
+    const nextCfg = getIndicLanguage(nextCode);
+    speakResponse(nextCfg.templates.greeting, nextCfg.templates.greetingPhonetic, nextCode);
+  };
 
   const handleVoiceSubmit = async (
     textOverride?: string,
@@ -254,7 +269,10 @@ export function BoliKhataDashboard() {
       setOfflineQueue(nextQueue);
       localStorage.setItem("bolikhata_offline_queue", JSON.stringify(nextQueue));
       setTranscript("");
-      speakHinglish("Offline mode mein entry queue ho gayi hai. Network aane par sync hogi.");
+      speakResponse(
+        activeLang.templates.offlineQueued.native,
+        activeLang.templates.offlineQueued.phonetic
+      );
       return;
     }
 
@@ -277,7 +295,10 @@ export function BoliKhataDashboard() {
       if (result.status === "NEEDS_CONFIRMATION") {
         setSelectedCandidateId(result.customerCandidates?.[0]?.id ?? null);
         setEditAmount(String(result.parsed.amount ?? ""));
-        speakHinglish(result.parsed.ambiguity_reason || "Kripya confirm karein.");
+        speakResponse(
+          activeLang.templates.confirmPrompt.native,
+          activeLang.templates.confirmPrompt.phonetic
+        );
       } else {
         setSelectedCandidateId(null);
         if (result.transactionId) {
@@ -285,10 +306,17 @@ export function BoliKhataDashboard() {
         }
         if (result.queryData?.openModal === "WHOLESALER_REORDER") {
           setShowReorderModal(true);
+          speakResponse(
+            result.parsed.assistant_reply_hinglish,
+            result.parsed.assistant_reply_phonetic
+          );
         } else if (result.queryData?.openModal === "EOD_BRIEFING") {
           setShowMunimBriefing(true);
         } else {
-          speakHinglish(result.parsed.assistant_reply_hinglish);
+          speakResponse(
+            result.parsed.assistant_reply_hinglish,
+            result.parsed.assistant_reply_phonetic
+          );
         }
         await fetchDashboard();
       }
@@ -308,7 +336,11 @@ export function BoliKhataDashboard() {
         await fetch("/api/voice/process", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ transcript: item, inputSource: "WISPR_FLOW" }),
+          body: JSON.stringify({
+            transcript: item,
+            inputSource: "WISPR_FLOW",
+            langCode: lang,
+          }),
         });
       }
       setOfflineQueue([]);
@@ -316,7 +348,10 @@ export function BoliKhataDashboard() {
       await fetchDashboard();
       setTelemetryRefresh((n) => n + 1);
       setIsProcessing(false);
-      speakHinglish("Offline entries sync ho gayi hain.");
+      speakResponse(
+        activeLang.templates.offlineSynced.native,
+        activeLang.templates.offlineSynced.phonetic
+      );
     }
   };
 
@@ -354,6 +389,10 @@ export function BoliKhataDashboard() {
         }),
       });
       const confirmed = await res.json();
+      const savedReply = activeLang.templates.confirmSavedReply(
+        confirmed.parsed.customer_name || "Customer",
+        String(finalAmount)
+      );
       setLastResult({
         ...lastResult,
         status: "AUTO_COMMITTED",
@@ -361,7 +400,8 @@ export function BoliKhataDashboard() {
         verificationUrl: confirmed.verificationUrl,
         parsed: {
           ...confirmed.parsed,
-          assistant_reply_hinglish: `${confirmed.parsed.customer_name || "Grahak"} ke liye ₹${finalAmount} confirm aur save ho gaya.`,
+          assistant_reply_hinglish: savedReply.native,
+          assistant_reply_phonetic: savedReply.phonetic,
         },
         upiLink: confirmed.upiLink,
         whatsappUrl: confirmed.whatsappUrl,
@@ -369,9 +409,7 @@ export function BoliKhataDashboard() {
       });
       setUndoBannerTxId(confirmed.transactionId);
       setTelemetryRefresh((n) => n + 1);
-      speakHinglish(
-        `${confirmed.parsed.customer_name || "Grahak"} ke liye ${finalAmount} rupaye save ho gaye.`
-      );
+      speakResponse(savedReply.native, savedReply.phonetic);
       await fetchDashboard();
     } finally {
       setIsProcessing(false);
@@ -388,7 +426,10 @@ export function BoliKhataDashboard() {
         setUndoBannerTxId(null);
         setLastResult(null);
         setTelemetryRefresh((n) => n + 1);
-        speakHinglish("Entry undo ho gayi hai.");
+        speakResponse(
+          activeLang.templates.undoDoneReply.native,
+          activeLang.templates.undoDoneReply.phonetic
+        );
         await fetchDashboard();
       }
     } finally {
@@ -577,11 +618,7 @@ export function BoliKhataDashboard() {
 
             <select
               value={lang}
-              onChange={(e) => {
-                const next = e.target.value;
-                setLang(next);
-                setUseNativeDigits(next !== "hinglish" && next !== "en");
-              }}
+              onChange={(e) => handleLanguageChange(e.target.value)}
               aria-label="Select Indian Language"
               className="rounded-xl border border-emerald-300 bg-emerald-50/60 px-2.5 py-1.5 text-xs font-bold text-emerald-950 focus:border-emerald-600 focus:outline-none"
             >
@@ -607,16 +644,28 @@ export function BoliKhataDashboard() {
             </button>
 
             <button
-              onClick={() => setTtsEnabled(!ttsEnabled)}
+              onClick={() => {
+                const next = !ttsEnabled;
+                setTtsEnabled(next);
+                if (!next) {
+                  stopAllSpeech();
+                  setVoiceStatus(null);
+                } else {
+                  speakResponse(
+                    activeLang.templates.greeting,
+                    activeLang.templates.greetingPhonetic
+                  );
+                }
+              }}
               className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold ${
                 ttsEnabled
                   ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                   : "border-slate-200 bg-white text-slate-500"
               }`}
-              title="Toggle Hindi Voice Confirmation"
+              title="Toggle Voice Confirmation in Selected Language"
             >
               {ttsEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
-              TTS
+              {voiceStatus ? voiceStatus : "TTS"}
             </button>
 
             <button

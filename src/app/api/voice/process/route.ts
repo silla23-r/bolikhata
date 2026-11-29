@@ -8,6 +8,7 @@ import {
   reverseTransaction,
 } from "@/lib/ledgerService";
 import { calculateCustomerRisk } from "@/lib/riskScoring";
+import { getIndicLanguage } from "@/lib/indicLanguages";
 import { parseVoiceInput } from "@/lib/voiceParser";
 import { InputSource, VoiceProcessResponse } from "@/lib/types";
 
@@ -63,6 +64,7 @@ export async function POST(req: NextRequest) {
       langCode,
     });
 
+    const langConfig = getIndicLanguage(langCode);
     const parsed = parseResult.payload;
 
     // Enrich items & auto-price from catalog
@@ -78,8 +80,14 @@ export async function POST(req: NextRequest) {
         .map((i) => `${i.quantity} ${i.unit} ${i.name}`)
         .join(", ");
       if (parsed.intent === "ADD_CREDIT") {
-        parsed.assistant_reply_hinglish = `${parsed.customer_name ?? "Grahak"} ke khaate mein ₹${computedTotalInr} likh diye (${itemSummary}).`;
-        parsed.whatsapp_receipt_text = `Namaste ${parsed.customer_name ?? "ji"}, ${merchant?.shopName ?? "Gupta Kirana"} mein aapke khaate mein ₹${computedTotalInr} ka udhaar darj hua (${itemSummary}). Dhanyavaad!`;
+        const r = langConfig.templates.creditReply(
+          parsed.customer_name ?? "Grahak",
+          String(computedTotalInr),
+          itemSummary
+        );
+        parsed.assistant_reply_hinglish = r.native;
+        parsed.assistant_reply_phonetic = r.phonetic;
+        parsed.whatsapp_receipt_text = `${r.native} — ${merchant?.shopName ?? "Gupta Kirana"}`;
       }
     }
 
@@ -115,11 +123,14 @@ export async function POST(req: NextRequest) {
     // 2. Handle Conversational Queries
     if (parsed.intent === "QUERY_LOW_STOCK") {
       const lowItems = inventory.filter((i) => i.stockQty <= i.lowStockThreshold);
-      const reply =
+      const replyObj =
         lowItems.length > 0
-          ? `Low stock items: ${lowItems.map((i) => `${i.name} (${i.stockQty} ${i.unit})`).join(", ")}.`
-          : "Sabhi saaman ka stock poora hai!";
-      parsed.assistant_reply_hinglish = reply;
+          ? langConfig.templates.lowStockReply(
+              lowItems.map((i) => `${i.name} (${i.stockQty} ${i.unit})`).join(", ")
+            )
+          : langConfig.templates.lowStockClearReply;
+      parsed.assistant_reply_hinglish = replyObj.native;
+      parsed.assistant_reply_phonetic = replyObj.phonetic;
 
       const log = await prisma.voiceLog.create({
         data: {
@@ -163,10 +174,15 @@ export async function POST(req: NextRequest) {
         ? customers.filter((c) => custMatch.candidates.some((cand) => cand.id === c.id))
         : customers.filter((c) => c.cachedBalancePaise > 0);
 
-      parsed.assistant_reply_hinglish =
+      const balObj =
         matchedList.length === 1
-          ? `${matchedList[0].name} ka kul ₹${Math.round(matchedList[0].cachedBalancePaise / 100)} baaki hai.`
-          : `Kul ${matchedList.length} grahakon ka udhaar hisaab dikha raha hoon.`;
+          ? langConfig.templates.balanceSingleReply(
+              matchedList[0].name,
+              String(Math.round(matchedList[0].cachedBalancePaise / 100))
+            )
+          : langConfig.templates.balanceAllReply(matchedList.length);
+      parsed.assistant_reply_hinglish = balObj.native;
+      parsed.assistant_reply_phonetic = balObj.phonetic;
 
       const log = await prisma.voiceLog.create({
         data: {
@@ -260,7 +276,8 @@ export async function POST(req: NextRequest) {
       }
 
       await reverseTransaction(latestTx.id);
-      parsed.assistant_reply_hinglish = `Pichli ₹${Math.round(latestTx.amountPaise / 100)} ki entry undo ho gayi.`;
+      parsed.assistant_reply_hinglish = langConfig.templates.undoDoneReply.native;
+      parsed.assistant_reply_phonetic = langConfig.templates.undoDoneReply.phonetic;
 
       const log = await prisma.voiceLog.create({
         data: {
