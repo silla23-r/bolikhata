@@ -1,17 +1,21 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { QRCodeSVG } from "qrcode.react";
+import React, { useEffect, useRef, useState } from "react";
+import { QRCodeCanvas } from "qrcode.react";
 import {
+  Check,
   CheckCheck,
+  Copy,
+  Download,
   ExternalLink,
   MessageCircle,
   QrCode,
+  Share2,
   ShieldCheck,
   X,
 } from "lucide-react";
 import { buildPoliteNudgeMessage, NudgeTone } from "@/lib/riskScoring";
-import { buildWhatsAppUrl } from "@/lib/paymentLinks";
+import { buildPayPageUrl, buildWhatsAppUrl } from "@/lib/paymentLinks";
 
 interface WhatsAppUpiModalProps {
   isOpen: boolean;
@@ -41,12 +45,28 @@ export function WhatsAppUpiModal({
   upiVpa,
 }: WhatsAppUpiModalProps) {
   const [tone, setTone] = useState<NudgeTone | "receipt">("receipt");
+  const [qrStatus, setQrStatus] = useState<string | null>(null);
+  const [copiedImg, setCopiedImg] = useState(false);
+  const qrContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (isOpen) setTone("receipt");
+    if (isOpen) {
+      setTone("receipt");
+      setQrStatus(null);
+      setCopiedImg(false);
+    }
   }, [isOpen]);
 
   if (!isOpen) return null;
+
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const payPageUrl = buildPayPageUrl({
+    origin,
+    upiVpa,
+    shopName,
+    amountInr,
+    customerName,
+  });
 
   const activeText =
     tone === "receipt"
@@ -56,7 +76,7 @@ export function WhatsAppUpiModal({
           shopName,
           balanceInr: amountInr,
           tone,
-          upiLink,
+          payPageUrl,
         });
 
   const activeWhatsappUrl =
@@ -65,6 +85,127 @@ export function WhatsAppUpiModal({
       : customerPhone
       ? buildWhatsAppUrl(customerPhone, activeText)
       : whatsappUrl;
+
+  /** Generates a branded 480x600 Receipt + Scannable UPI QR PNG Blob for WhatsApp sharing */
+  const generateReceiptCardBlob = async (): Promise<Blob | null> => {
+    const qrCanvas = qrContainerRef.current?.querySelector("canvas");
+    if (!qrCanvas) return null;
+
+    const card = document.createElement("canvas");
+    card.width = 480;
+    card.height = 600;
+    const ctx = card.getContext("2d");
+    if (!ctx) return null;
+
+    // White background
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, card.width, card.height);
+
+    // Emerald header
+    ctx.fillStyle = "#047857";
+    ctx.fillRect(0, 0, card.width, 118);
+
+    ctx.fillStyle = "#a7f3d0";
+    ctx.font = "bold 14px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("BOLIKHATA DIGITAL PAYMENT RECEIPT", 240, 36);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 24px sans-serif";
+    ctx.fillText(shopName.slice(0, 34), 240, 72);
+
+    ctx.fillStyle = "#d1fae5";
+    ctx.font = "15px sans-serif";
+    ctx.fillText(`Customer: ${customerName}`, 240, 100);
+
+    // Amount box
+    ctx.fillStyle = "#f8fafc";
+    ctx.fillRect(40, 138, 400, 74);
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(40, 138, 400, 74);
+
+    ctx.fillStyle = "#64748b";
+    ctx.font = "bold 13px sans-serif";
+    ctx.fillText("TOTAL AMOUNT DUE", 240, 162);
+
+    ctx.fillStyle = "#0f172a";
+    ctx.font = "bold 34px sans-serif";
+    ctx.fillText(`₹${amountInr}`, 240, 200);
+
+    // QR frame + QR image
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.strokeRect(110, 232, 260, 260);
+    ctx.drawImage(qrCanvas, 128, 250, 224, 224);
+
+    // UPI ID + Footer
+    ctx.fillStyle = "#047857";
+    ctx.font = "bold 15px sans-serif";
+    ctx.fillText("Scan with GPay / PhonePe / Paytm", 240, 524);
+
+    ctx.fillStyle = "#475569";
+    ctx.font = "14px monospace";
+    ctx.fillText(upiVpa, 240, 552);
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "12px sans-serif";
+    ctx.fillText("Powered by BoliKhata", 240, 580);
+
+    return new Promise((resolve) => card.toBlob((b) => resolve(b), "image/png"));
+  };
+
+  const handleCopyQrImage = async () => {
+    setQrStatus(null);
+    const blob = await generateReceiptCardBlob();
+    if (!blob) return;
+
+    try {
+      if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+        setCopiedImg(true);
+        setQrStatus("QR Receipt Image copied! Open WhatsApp and press Ctrl+V (Paste) to send the QR directly.");
+        return;
+      }
+    } catch {
+      // Fallback to download below
+    }
+    await handleDownloadQr();
+  };
+
+  const handleShareQr = async () => {
+    setQrStatus(null);
+    const blob = await generateReceiptCardBlob();
+    if (!blob) return;
+    const file = new File([blob], `bolikhata-${customerName.replace(/\s+/g, "-")}.png`, {
+      type: "image/png",
+    });
+
+    if (navigator.share && navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({
+          title: `${shopName} — ₹${amountInr} Payment QR`,
+          text: activeText,
+          files: [file],
+        });
+        return;
+      } catch {
+        // User canceled or unsupported
+      }
+    }
+    await handleCopyQrImage();
+  };
+
+  const handleDownloadQr = async () => {
+    const blob = await generateReceiptCardBlob();
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `bolikhata-qr-${customerName.toLowerCase().replace(/\s+/g, "-")}.png`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setQrStatus("QR Receipt PNG downloaded! Attach it in WhatsApp.");
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
@@ -78,7 +219,7 @@ export function WhatsAppUpiModal({
             <div>
               <h3 className="font-semibold leading-tight">{customerName}</h3>
               <p className="text-xs text-emerald-100">
-                WhatsApp Receipt + Smart Nudge + UPI QR
+                WhatsApp Receipt + Shareable UPI QR Image
               </p>
             </div>
           </div>
@@ -152,13 +293,54 @@ export function WhatsAppUpiModal({
               <QrCode className="h-4 w-4" />
               Scan with GPay / PhonePe / Paytm
             </div>
-            <div className="mx-auto inline-flex rounded-xl border border-slate-200 bg-white p-3">
-              <QRCodeSVG value={upiLink} size={140} level="M" />
+            <div
+              ref={qrContainerRef}
+              className="mx-auto inline-flex rounded-xl border border-slate-200 bg-white p-3"
+            >
+              <QRCodeCanvas value={upiLink} size={156} level="M" />
             </div>
             <p className="mt-2 text-lg font-bold text-slate-900">₹{amountInr}</p>
             <p className="text-xs text-slate-500">
               {shopName} • <span className="font-mono">{upiVpa}</span>
             </p>
+
+            {/* Direct QR Image Actions for WhatsApp */}
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={handleCopyQrImage}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-800"
+              >
+                {copiedImg ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-400" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5 text-emerald-400" />
+                )}
+                {copiedImg ? "Copied! Paste in WhatsApp" : "Copy QR Image"}
+              </button>
+              <button
+                type="button"
+                onClick={handleShareQr}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+              >
+                <Share2 className="h-3.5 w-3.5" />
+                Share QR
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadQr}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                title="Download QR Receipt PNG"
+              >
+                <Download className="h-3.5 w-3.5" />
+                PNG
+              </button>
+            </div>
+            {qrStatus && (
+              <p className="mt-2 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800">
+                {qrStatus}
+              </p>
+            )}
           </div>
         </div>
 
@@ -172,7 +354,7 @@ export function WhatsAppUpiModal({
               className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-700 transition"
             >
               <MessageCircle className="h-4 w-4" />
-              Open in WhatsApp
+              Open WhatsApp Chat
               <ExternalLink className="h-3.5 w-3.5" />
             </a>
           ) : (

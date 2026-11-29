@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { enrichItemsWithCatalog, matchCustomer } from "@/lib/entityMatcher";
 import {
+  buildPayPageUrl,
   buildUpiLink,
   buildWhatsAppUrl,
   executeLedgerAction,
@@ -423,17 +424,29 @@ export async function POST(req: NextRequest) {
           })
         : null;
 
+    const payPageUrl =
+      amountInr > 0 && merchant
+        ? buildPayPageUrl({
+            origin: req.nextUrl.origin,
+            upiVpa: merchant.upiVpa,
+            shopName: merchant.shopName,
+            amountInr,
+            customerName: parsed.customer_name || "Customer",
+          })
+        : null;
+
     const baseReceipt =
       parsed.whatsapp_receipt_text ||
       `Namaste ${parsed.customer_name || "ji"}, ${merchant?.shopName || "Gupta Kirana"} mein ₹${amountInr} ki entry darj hui.`;
 
-    const receiptText = verificationUrl
-      ? `${baseReceipt}\n\nVerify Entry: ${req.nextUrl.origin}${verificationUrl}`
-      : baseReceipt;
+    const receiptParts = [baseReceipt];
+    if (payPageUrl) receiptParts.push(`Scan & Pay QR: ${payPageUrl}`);
+    if (verificationUrl) receiptParts.push(`Verify Entry: ${req.nextUrl.origin}${verificationUrl}`);
+    const receiptText = receiptParts.join("\n\n");
 
     const whatsappUrl =
       custMatch.exactCustomer?.phone && receiptText
-        ? buildWhatsAppUrl(custMatch.exactCustomer.phone, `${receiptText}\nUPI Link: ${upiLink || ""}`)
+        ? buildWhatsAppUrl(custMatch.exactCustomer.phone, receiptText)
         : null;
 
     return NextResponse.json({

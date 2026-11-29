@@ -39,7 +39,7 @@ import { PhotoToKhataModal } from "./PhotoToKhataModal";
 import { MunimBriefingModal } from "./MunimBriefingModal";
 import { AddInventoryModal } from "./AddInventoryModal";
 import { CustomerCandidate, CustomerRiskProfile, InputSource, VoiceProcessResponse } from "@/lib/types";
-import { buildUpiLink, buildWhatsAppUrl } from "@/lib/paymentLinks";
+import { buildPayPageUrl, buildUpiLink, buildWhatsAppUrl } from "@/lib/paymentLinks";
 import { formatIndicDigits, getIndicLanguage, INDIC_LANGUAGES } from "@/lib/indicLanguages";
 import { speakIndic, stopAllSpeech } from "@/lib/speechPlayer";
 
@@ -526,9 +526,16 @@ export function BoliKhataDashboard() {
       amountInr: cust.balanceInr,
       note: `${cust.name} BoliKhata`,
     });
+    const payPageUrl = buildPayPageUrl({
+      origin: typeof window !== "undefined" ? window.location.origin : "",
+      upiVpa: data.merchant.upiVpa,
+      shopName: data.merchant.shopName,
+      amountInr: cust.balanceInr,
+      customerName: cust.name,
+    });
     const text =
       cust.customText ||
-      `Namaste ${cust.name}, ${data.merchant.shopName} mein aapka kul udhaar ₹${cust.balanceInr} baaki hai. Kripya niche diye UPI link/QR se payment karein. Dhanyavaad!`;
+      `Namaste ${cust.name}, ${data.merchant.shopName} mein aapka kul udhaar ₹${cust.balanceInr} baaki hai. Kripya niche diye link par QR scan karke payment karein:\n${payPageUrl}\n\nDhanyavaad!`;
     setWhatsAppModal({
       isOpen: true,
       customerName: cust.name,
@@ -536,7 +543,7 @@ export function BoliKhataDashboard() {
       amountInr: cust.balanceInr,
       receiptText: text,
       upiLink: upi,
-      whatsappUrl: buildWhatsAppUrl(cust.phone, `${text}\n\nUPI: ${upi}`),
+      whatsappUrl: buildWhatsAppUrl(cust.phone, text),
       verificationUrl: null,
     });
   };

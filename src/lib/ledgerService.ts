@@ -1,6 +1,6 @@
 import { prisma } from "./prisma";
 import { ParsedVoicePayload } from "./types";
-export { buildUpiLink, buildWhatsAppUrl } from "./paymentLinks";
+export { buildPayPageUrl, buildUpiLink, buildWhatsAppUrl } from "./paymentLinks";
 
 let seedPromise: Promise<void> | null = null;
 

@@ -61,14 +61,14 @@ export function buildPoliteNudgeMessage(params: {
   shopName: string;
   balanceInr: number;
   tone: NudgeTone;
-  upiLink: string;
+  payPageUrl: string;
 }): string {
-  const { customerName, shopName, balanceInr, tone, upiLink } = params;
+  const { customerName, shopName, balanceInr, tone, payPageUrl } = params;
   if (tone === "salary") {
-    return `Namaste ${customerName} ji 🙏\nMahine ki shuruat ho gayi hai — ${shopName} mein aapka ₹${balanceInr} ka udhaar hisaab baaki hai. Kripya suvidha anusar niche diye UPI link se jama kar dein.\n\nPay via UPI: ${upiLink}`;
+    return `Namaste ${customerName} ji 🙏\nMahine ki shuruat ho gayi hai — ${shopName} mein aapka ₹${balanceInr} ka udhaar hisaab baaki hai. Kripya niche diye link par QR scan karke jama kar dein:\n${payPageUrl}`;
   }
   if (tone === "firm") {
-    return `Namaste ${customerName},\n${shopName} mein aapka ₹${balanceInr} ka purana udhaar kaafi din se baaki hai. Aaj payment clear karne ki kripa karein taaki aage ka saaman suvidha se mil sake.\n\nPay via UPI: ${upiLink}`;
+    return `Namaste ${customerName},\n${shopName} mein aapka ₹${balanceInr} ka purana udhaar kaafi din se baaki hai. Aaj niche diye QR link se payment clear karne ki kripa karein:\n${payPageUrl}`;
   }
-  return `Namaste ${customerName} ji 😊\n${shopName} se yaad dilana tha ki aapka ₹${balanceInr} ka hisaab baaki hai. Jab samay mile niche UPI se pay kar dein. Dhanyavaad!\n\nPay via UPI: ${upiLink}`;
+  return `Namaste ${customerName} ji 😊\n${shopName} se yaad dilana tha ki aapka ₹${balanceInr} ka hisaab baaki hai. Jab samay mile niche QR link se pay kar dein. Dhanyavaad!\n${payPageUrl}`;
 }
